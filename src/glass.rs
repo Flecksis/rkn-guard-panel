@@ -12,7 +12,13 @@ pub fn profile_row<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> egui::
     )
 }
 
-pub fn profile_icon(ui: &mut Ui, edit: bool, revealed: bool, label: &str) -> egui::Response {
+pub enum ProfileIcon {
+    Address,
+    Edit,
+    Delete,
+}
+
+pub fn profile_icon(ui: &mut Ui, icon: ProfileIcon, revealed: bool, label: &str) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(30., 30.), Sense::click());
     let visuals = ui.style().interact(&response);
     let color = if revealed {
@@ -26,7 +32,14 @@ pub fn profile_icon(ui: &mut Ui, edit: bool, revealed: bool, label: &str) -> egu
     }
     let at = |x, y| rect.center() + vec2(x, y);
     let stroke = Stroke::new(1.5_f32, color);
-    if edit {
+    if matches!(icon, ProfileIcon::Delete) {
+        painter.line_segment([at(-7., -4.), at(7., -4.)], stroke);
+        painter.line_segment([at(-3., -7.), at(3., -7.)], stroke);
+        painter.add(egui::Shape::line(
+            vec![at(-5., -4.), at(-4., 7.), at(4., 7.), at(5., -4.)],
+            stroke,
+        ));
+    } else if matches!(icon, ProfileIcon::Edit) {
         painter.add(egui::Shape::closed_line(
             vec![
                 at(-7., 7.),
@@ -78,8 +91,9 @@ mod tests {
             egui::CentralPanel::default().show(ctx, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     let row = profile_row(ui, |ui| {
-                        profile_icon(ui, true, false, "Изменить профиль");
-                        profile_icon(ui, false, false, "Показать адрес");
+                        profile_icon(ui, ProfileIcon::Delete, false, "Удалить из панели");
+                        profile_icon(ui, ProfileIcon::Edit, false, "Изменить профиль");
+                        profile_icon(ui, ProfileIcon::Address, false, "Показать адрес");
                         ui.vertical(|ui| {
                             ui.set_width(ui.available_width());
                             ui.horizontal_wrapped(|ui| ui.label("node-pl"));

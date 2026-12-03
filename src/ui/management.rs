@@ -194,6 +194,11 @@ impl Default for Management {
 }
 
 impl Management {
+    pub(super) fn forget(&mut self, name: &str) {
+        self.catalogs.remove(name);
+        self.rules.remove(name);
+        self.reports.retain(|(host, _), _| host != name);
+    }
     pub fn finish(&mut self, name: &str, result: Result<String, String>) {
         if let Some(((_, group), report)) = self
             .reports

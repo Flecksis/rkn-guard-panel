@@ -135,6 +135,37 @@ pub fn hosts(db: &Connection) -> Result<Vec<Host>> {
     .collect::<rusqlite::Result<_>>()?)
 }
 
+const HOST_TABLES: &[&str] = &[
+    "panel_state",
+    "panel_metrics",
+    "panel_versions",
+    "metric_history",
+    "panel_attack_sources",
+    "panel_log_archive",
+    "events",
+    "samples",
+    "polls",
+    "cursors",
+    "source_stats",
+];
+
+pub fn delete_profile(db: &mut Connection, name: &str, order: &[&str]) -> Result<()> {
+    let tx = db.transaction()?;
+    for table in HOST_TABLES {
+        tx.execute(&format!("DELETE FROM {table} WHERE host=?"), [name])?;
+    }
+    ensure!(
+        tx.execute("DELETE FROM panel_hosts WHERE name=?", [name])? == 1,
+        "Профиль сервера не найден"
+    );
+    tx.execute(
+        "INSERT OR REPLACE INTO panel_settings VALUES('server_order',?)",
+        [serde_json::to_string(order)?],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
 pub fn update_profile(
     db: &mut Connection,
     original: &str,
@@ -152,19 +183,7 @@ pub fn update_profile(
         "Профиль сервера не найден"
     );
     if original != name {
-        for table in [
-            "panel_state",
-            "panel_metrics",
-            "panel_versions",
-            "metric_history",
-            "panel_attack_sources",
-            "panel_log_archive",
-            "events",
-            "samples",
-            "polls",
-            "cursors",
-            "source_stats",
-        ] {
+        for table in HOST_TABLES {
             let busy: bool = tx.query_row(
                 &format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE host=?)"),
                 [name],
@@ -351,6 +370,26 @@ mod tests {
             db.query_row("SELECT count(*) FROM events", [], |r| r.get::<_, i64>(0))?,
             1
         );
+        Ok(())
+    }
+
+    #[test]
+    fn удаление_сохраняет_соседний_сервер_и_его_журнал() -> Result<()> {
+        let mut db = open(Path::new(":memory:"))?;
+        for name in ["old", "keep"] {
+            db.execute(
+                "INSERT INTO panel_hosts VALUES(?1,?1,22,'key',x'A1',0)",
+                [name],
+            )?;
+            db.execute("INSERT INTO polls VALUES(?,1,'ok','')", [name])?;
+        }
+        delete_profile(&mut db, "old", &["keep"])?;
+        let remaining = hosts(&db)?;
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].name, "keep");
+        let journal: String =
+            db.query_row("SELECT group_concat(host) FROM polls", [], |r| r.get(0))?;
+        assert_eq!(journal, "keep");
         Ok(())
     }
 

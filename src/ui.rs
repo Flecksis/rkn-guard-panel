@@ -142,6 +142,8 @@ pub struct App {
     management: management::Management,
     edit: Option<(String, String, String, u16)>,
     saving_profile: bool,
+    delete_profile: Option<String>,
+    deleting: bool,
 }
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Result<Self> {
@@ -246,6 +248,8 @@ impl App {
             management: Default::default(),
             edit: None,
             saving_profile: false,
+            delete_profile: None,
+            deleting: false,
         };
         for h in app.hosts.clone() {
             if h.active {
@@ -436,14 +440,25 @@ impl App {
         };
         glass::profile_row(ui, |ui| {
             let busy = status.starts_with("Обновление · ") || status.starts_with("Удаление · ");
+            if ui
+                .add_enabled_ui(!busy, |ui| {
+                    glass::profile_icon(ui, glass::ProfileIcon::Delete, false, "Удалить из панели")
+                        .clicked()
+                })
+                .inner
+            {
+                self.delete_profile = Some(host.name.clone());
+                self.error.clear();
+            }
             edit = ui
                 .add_enabled_ui(!busy, |ui| {
-                    glass::profile_icon(ui, true, false, "Изменить профиль").clicked()
+                    glass::profile_icon(ui, glass::ProfileIcon::Edit, false, "Изменить профиль")
+                        .clicked()
                 })
                 .inner;
             if glass::profile_icon(
                 ui,
-                false,
+                glass::ProfileIcon::Address,
                 visible,
                 if visible {
                     "Скрыть адрес"
@@ -1227,6 +1242,82 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.dispatch();
         self.finish_profile_edit(ctx);
+        if let Some(name) = self.delete_profile.clone() {
+            egui::Modal::new("delete-profile".into()).show(ctx, |ui| {
+                ui.set_width(360.);
+                ui.heading("Удалить сервер из панели?");
+                card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(T::new(&name).strong().color(glass::ACCENT));
+                    ui.label("Панель прекратит опрос и удалит с этого компьютера ключ подключения, журнал и историю метрик.");
+                });
+                hint(ui, "rkn-guard на сервере продолжит работать. Для повторного подключения понадобится новый код.");
+                ui.add_space(4.);
+                if self.deleting {
+                    if self.workers.contains_key(&name) {
+                        ui.horizontal(|ui| { ui.spinner(); ui.label("Завершается опрос сервера…"); });
+                        return;
+                    }
+                    let order: Vec<_> = self
+                        .hosts
+                        .iter()
+                        .map(|h| h.name.as_str())
+                        .filter(|n| *n != name)
+                        .collect();
+                    match db::delete_profile(&mut self.db, &name, &order) {
+                        Ok(()) => {
+                            self.hosts.retain(|h| h.name != name);
+                            self.selected.remove(&name);
+                            self.remove.clear();
+                            self.status.remove(&name);
+                            self.update_clock.remove(&name);
+                            self.management.forget(&name);
+                            if self.scope == name {
+                                self.scope.clear();
+                                self.offset = 0;
+                            }
+                            if self.attack_filter == name {
+                                self.attack_filter.clear();
+                            }
+                            if self.detail.as_ref() == Some(&name) {
+                                self.detail = None;
+                            }
+                            ctx.data_mut(|d| {
+                                d.remove::<bool>(egui::Id::new(("server-address", &name)))
+                            });
+                            self.delete_profile = None;
+                        }
+                        Err(e) => {
+                            self.error = e.to_string();
+                            if let Some(h) = self
+                                .hosts
+                                .iter()
+                                .find(|h| h.name == name && h.active)
+                                .cloned()
+                            {
+                                self.start(&h);
+                            }
+                        }
+                    }
+                    self.deleting = false;
+                } else {
+                    if !self.error.is_empty() {
+                        ui.label(&self.error);
+                    }
+                    ui.horizontal(|ui| {
+                        if ui.button("Отмена").clicked() {
+                            self.delete_profile = None;
+                        }
+                        if ui.add(egui::Button::new(T::new("Удалить из панели").color(C::WHITE)).fill(C::from_rgb(145, 58, 60))).clicked() {
+                            self.deleting = true;
+                            if let Some(w) = self.workers.get(&name) {
+                                let _ = w.tx.send(Action::Stop);
+                            }
+                        }
+                    });
+                }
+            });
+        }
         ctx.request_repaint_after(Duration::from_secs(1));
         egui::SidePanel::left("rail")
             .resizable(false)
