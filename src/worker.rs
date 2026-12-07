@@ -163,6 +163,9 @@ fn run(
             Ok(())
         })();
         let updated = result.is_ok() && matches!(action, Action::Update);
+        if updated {
+            session = None;
+        }
         if let Err(e) = result {
             session = None;
             let msg = format!("{e:#}");
@@ -172,7 +175,11 @@ fn run(
             if managing {
                 let message = if msg.contains("Неизвестная операция панели")
                 {
-                    "Обновите rkn-guard до версии dev с управлением из панели.".to_string()
+                    "Обновите rkn-guard на сервере.".to_string()
+                } else if msg.contains("Неизвестное действие")
+                    && matches!(&action, Action::Manage { action, .. } if action.starts_with("rule-ban-") || *action == "exception-refresh")
+                {
+                    "Для этого действия обновите rkn-guard до v4.2.1 или новее.".to_string()
                 } else {
                     msg.clone()
                 };

@@ -75,7 +75,7 @@ fn source_row(
 }
 
 const IP: &str = "IP-адрес";
-const RULE: &str = "IP, протокол и порт";
+const RULE: &str = "IP, подсеть или ASN [tcp|udp порты]";
 const URL: &str = "URL списка";
 const INTERVAL: &str = "Часы (1–168)";
 const HOURS: &str = "Время МСК через запятую";
@@ -106,6 +106,15 @@ const GROUPS: &[(&str, &[Command])] = &[
     ),
     ("Источники подсетей", &[]),
     (
+        "Баны по правилам",
+        &[
+            cmd("rule-ban-list", "Список банов", ""),
+            cmd("rule-ban-add", "Добавить бан", RULE),
+            cmd("rule-ban-delete", "Удалить бан", RULE),
+            cmd("rule-ban-refresh", "Обновить подсети ASN", RULE),
+        ],
+    ),
+    (
         "Переустановка",
         &[cmd("reinstall", "Переустановить rkn-guard", FIREWALL)],
     ),
@@ -120,13 +129,9 @@ impl Command {
         match self.input {
             IP => value.parse::<IpAddr>().is_ok(),
             RULE => {
-                let mut parts = value.split_whitespace();
-                parts.next().is_some_and(|ip| ip.parse::<IpAddr>().is_ok())
-                    && matches!(parts.next(), Some("tcp" | "udp"))
-                    && parts
-                        .next()
-                        .is_some_and(|p| p.parse::<u16>().is_ok_and(|port| port > 0))
-                    && parts.next().is_none()
+                crate::catalog::valid_rule(value)
+                    && (!self.id.ends_with("-refresh")
+                        || value.get(..2).is_some_and(|p| p.eq_ignore_ascii_case("as")))
             }
             URL => {
                 value.len() <= 4096
@@ -297,7 +302,7 @@ impl Management {
                         ui,
                         &mut self.value,
                         match input {
-                            RULE => "192.0.2.1 tcp 443",
+                            RULE => "192.0.2.0/24 tcp 80,443-500",
                             HOURS => "06:00, 18:30",
                             INTERVAL => "6",
                             URL => "https://…",
@@ -722,6 +727,17 @@ impl Management {
                 workers,
                 kind,
             );
+            if self.exception && key.1.starts_with("AS") {
+                self.action_button(
+                    ui,
+                    "exception-refresh",
+                    "Обновить подсети ASN",
+                    applied.clone(),
+                    &key.1,
+                    workers,
+                    RULE,
+                );
+            }
             let absent = known
                 .iter()
                 .filter(|n| !applied.contains(n))
