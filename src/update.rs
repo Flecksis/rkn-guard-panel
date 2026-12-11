@@ -9,6 +9,7 @@ use std::{
     process::Command,
     sync::mpsc::{self, Receiver, TryRecvError},
     thread,
+    time::{Duration, Instant},
 };
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -192,7 +193,7 @@ pub fn take_error(executable: &Path) -> Option<String> {
 }
 
 enum State {
-    Checking(Receiver<Result<Check>>),
+    Checking(Receiver<Result<Check>>, Option<Update>),
     Checked(Check),
     Downloading(Receiver<Result<Staged>>),
     Ready(Staged),
@@ -200,23 +201,55 @@ enum State {
     Restart,
 }
 
-pub struct Updater(State);
+const CHECK_INTERVAL: Duration = Duration::from_secs(120);
+
+pub struct Updater {
+    state: State,
+    next_check: Instant,
+}
 
 impl Updater {
     pub fn start() -> Self {
-        if let Some(error) = std::env::current_exe()
+        let state = if let Some(error) = std::env::current_exe()
             .ok()
             .and_then(|path| take_error(&path))
         {
-            return Self(State::Failed(error));
+            State::Failed(error)
+        } else {
+            State::Checking(background(check), None)
+        };
+        Self {
+            state,
+            next_check: Instant::now() + CHECK_INTERVAL,
         }
-        Self(State::Checking(background(check)))
+    }
+
+    pub fn available(&self) -> Option<&str> {
+        match &self.state {
+            State::Checked(Check::Available(update)) | State::Checking(_, Some(update)) => {
+                Some(&update.tag)
+            }
+            _ => None,
+        }
+    }
+
+    fn due(&self, now: Instant) -> bool {
+        now >= self.next_check && matches!(self.state, State::Checked(_) | State::Failed(_))
+    }
+
+    fn begin_check(&mut self, now: Instant) {
+        let previous = match std::mem::replace(&mut self.state, State::Restart) {
+            State::Checked(Check::Available(update)) => Some(update),
+            _ => None,
+        };
+        self.next_check = now + CHECK_INTERVAL;
+        self.state = State::Checking(background(check), previous);
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, busy: bool) {
         ui.label(egui::RichText::new(format!("Панель {VERSION}")).strong());
-        let (status, button) = match &self.0 {
-            State::Checking(_) => ("Проверяем GitHub…".into(), None),
+        let (status, button) = match &self.state {
+            State::Checking(..) => ("Проверяем GitHub…".into(), None),
             State::Downloading(_) => ("Скачиваем и проверяем EXE…".into(), None),
             State::Ready(_) => ("Ждём завершения операции на сервере…".into(), None),
             State::Restart => ("Перезапускаем панель…".into(), None),
@@ -238,47 +271,57 @@ impl Updater {
             ui.label(status);
         }
         if let Some(label) = button {
-            let blocked = busy && matches!(self.0, State::Checked(Check::Available(_)));
+            let blocked = busy && matches!(self.state, State::Checked(Check::Available(_)));
             if ui
                 .add_enabled(!blocked, egui::Button::new(label))
                 .on_disabled_hover_text("Дождитесь завершения операции на сервере")
                 .clicked()
             {
-                self.0 = match std::mem::replace(&mut self.0, State::Restart) {
+                self.state = match std::mem::replace(&mut self.state, State::Restart) {
                     State::Checked(Check::Available(update)) => {
                         State::Downloading(background(move || download(update)))
                     }
-                    _ => State::Checking(background(check)),
+                    _ => {
+                        self.begin_check(Instant::now());
+                        return;
+                    }
                 };
             }
-        } else if !matches!(self.0, State::Restart) {
+        } else if !matches!(self.state, State::Restart) {
             ui.spinner();
         }
     }
 
     pub(crate) fn poll(&mut self, ctx: &egui::Context, busy: bool) {
-        match &self.0 {
-            State::Checking(receiver) => {
+        let now = Instant::now();
+        if self.due(now) {
+            self.begin_check(now);
+        }
+        match &mut self.state {
+            State::Checking(receiver, previous) => {
                 if let Some(result) = received(receiver) {
-                    self.0 = match result {
+                    self.state = match result {
                         Ok(check) => State::Checked(check),
-                        Err(err) => State::Failed(format!("{err:#}")),
+                        Err(err) => match previous.take() {
+                            Some(update) => State::Checked(Check::Available(update)),
+                            None => State::Failed(format!("{err:#}")),
+                        },
                     };
                 }
             }
             State::Downloading(receiver) => {
                 if let Some(result) = received(receiver) {
-                    self.0 = match result {
+                    self.state = match result {
                         Ok(staged) => State::Ready(staged),
                         Err(err) => State::Failed(format!("{err:#}")),
                     };
                 }
             }
             State::Ready(_) if !busy => {
-                if let State::Ready(staged) = std::mem::replace(&mut self.0, State::Restart) {
+                if let State::Ready(staged) = std::mem::replace(&mut self.state, State::Restart) {
                     match staged.launch() {
                         Ok(()) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
-                        Err(err) => self.0 = State::Failed(format!("{err:#}")),
+                        Err(err) => self.state = State::Failed(format!("{err:#}")),
                     }
                 }
             }
