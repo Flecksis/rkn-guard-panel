@@ -1,6 +1,7 @@
 mod charts;
 mod dashboard;
 mod history;
+mod journal;
 mod journal_dates;
 mod management;
 use crate::glass;
@@ -155,7 +156,8 @@ pub struct App {
     filter: String,
     scope: String,
     attack_filter: String,
-    offset: i64,
+    offset: usize,
+    journal_view: journal::View,
     journal_dates: journal_dates::DateFilter,
     management: management::Management,
     edit: Option<(String, String, String, u16)>,
@@ -283,6 +285,7 @@ impl App {
             scope: String::new(),
             attack_filter: String::new(),
             offset: 0,
+            journal_view: Default::default(),
             journal_dates: Default::default(),
             management: Default::default(),
             edit: None,
@@ -962,144 +965,6 @@ impl App {
             ui.add_space(10.);
         });
     }
-    fn journal(&mut self, ui: &mut Ui) -> Result<()> {
-        let mut stmt = self.db.prepare(
-            "SELECT name FROM panel_hosts UNION SELECT host FROM events ORDER BY 1 COLLATE NOCASE",
-        )?;
-        let names = stmt
-            .query_map([], |r| r.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        let previous = self.scope.clone();
-        let mut server = |ui: &mut Ui| {
-            ui.label("Сервер");
-            egui::ComboBox::from_id_salt("journal-server")
-                .width(ui.available_width())
-                .selected_text(if self.scope.is_empty() {
-                    "Все серверы"
-                } else {
-                    &self.scope
-                })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.scope, String::new(), "Все серверы");
-                    for name in &names {
-                        ui.selectable_value(&mut self.scope, name.clone(), name);
-                    }
-                });
-        };
-        let mut packet = |ui: &mut Ui| {
-            ui.label("IP, протокол или порт");
-            if field(ui, &mut self.filter, "Например, TCP или 443", false).changed() {
-                self.offset = 0;
-            }
-        };
-        if ui.available_width() >= 480. {
-            ui.columns(2, |cols| {
-                server(&mut cols[0]);
-                packet(&mut cols[1]);
-            });
-        } else {
-            server(ui);
-            packet(ui);
-        }
-        if previous != self.scope {
-            self.offset = 0;
-        }
-        if self.journal_dates.show(ui) {
-            self.offset = 0;
-        }
-        let (since, until) = self.journal_dates.bounds;
-        ui.add_space(8.);
-        ui.separator();
-        let mut q = self.db.prepare(
-            "SELECT time,host,source,protocol,port,raw FROM events
-             WHERE (?1='' OR host=?1)
-               AND (?2='' OR instr(source,?2)>0 OR lower(protocol)=lower(?2) OR CAST(port AS TEXT)=?2)
-               AND time>=?4 AND time<?5 ORDER BY time DESC,rowid DESC LIMIT 51 OFFSET ?3",
-        )?;
-        let rows = q
-            .query_map(
-                params![
-                    self.scope,
-                    self.filter,
-                    self.offset,
-                    since.unwrap_or(i64::MIN),
-                    until.unwrap_or(i64::MAX)
-                ],
-                |r| {
-                    Ok((
-                        r.get::<_, i64>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, String>(2)?,
-                        r.get::<_, String>(3)?,
-                        r.get::<_, Option<i64>>(4)?,
-                        r.get::<_, Option<String>>(5)?,
-                    ))
-                },
-            )?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        let importing: bool = self.db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM panel_log_archive a
-             JOIN panel_hosts h ON h.name=a.host
-             WHERE a.cursor IS NOT NULL AND (?1='' OR a.host=?1))",
-            [&self.scope],
-            |r| r.get(0),
-        )?;
-        if importing {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                hint(ui, "Загружаются сохранённые журналы…");
-            });
-        }
-        if rows.is_empty() && !importing {
-            hint(
-                ui,
-                if self.scope.is_empty()
-                    && self.filter.is_empty()
-                    && since.is_none()
-                    && until.is_none()
-                {
-                    "В журнале пока нет пакетов."
-                } else {
-                    "Пакеты не найдены. Попробуйте изменить фильтр."
-                },
-            );
-        }
-        for (i, (t, h, ip, proto, port, raw)) in rows.iter().take(50).enumerate() {
-            ui.push_id((self.offset, i), |ui| {
-                ui.collapsing(
-                    format!(
-                        "{}     {}     {}     {}   {}",
-                        when(*t),
-                        h,
-                        ip,
-                        proto,
-                        port.map(|v| v.to_string()).unwrap_or_default()
-                    ),
-                    |ui| {
-                        ui.monospace(raw.as_deref().unwrap_or("—"));
-                    },
-                );
-            });
-        }
-        if self.offset == 0 && rows.len() <= 50 {
-            return Ok(());
-        }
-        ui.horizontal(|ui| {
-            if ui
-                .add_enabled(self.offset > 0, egui::Button::new("Новее"))
-                .clicked()
-            {
-                self.offset = (self.offset - 50).max(0);
-            }
-            if ui
-                .add_enabled(rows.len() > 50, egui::Button::new("Старее"))
-                .clicked()
-            {
-                self.offset += 50;
-            }
-        });
-        Ok(())
-    }
     fn analytics(&mut self, ui: &mut Ui) -> Result<()> {
         self.traffic_chart(ui, None)?;
         self.attack_table(ui, None)
@@ -1376,6 +1241,12 @@ impl eframe::App for App {
                     });
                     ui.add_space(5.);
                 }
+                if self.page == Page::Journal {
+                    if let Err(e) = self.journal(ui) {
+                        self.error = e.to_string();
+                    }
+                    return;
+                }
                 egui::ScrollArea::vertical()
                     .id_salt(self.page)
                     .show(ui, |ui| {
@@ -1385,7 +1256,7 @@ impl eframe::App for App {
                                 self.servers(ui);
                                 Ok(())
                             }
-                            Page::Journal => self.journal(ui),
+                            Page::Journal => unreachable!(),
                             Page::Analytics => self.analytics(ui),
                         };
                         if let Err(e) = result {
