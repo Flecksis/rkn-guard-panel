@@ -1,3 +1,4 @@
+mod charts;
 mod history;
 mod journal_dates;
 mod management;

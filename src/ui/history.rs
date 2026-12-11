@@ -50,117 +50,16 @@ impl History {
     fn chart(&self, ui: &mut Ui, title: &str, lines: &[(&str, usize, C)], unit: &str) {
         card().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.heading(title);
-            let peak = lines
+            ui.label(display(title, 18.));
+            let series: Vec<_> = lines
                 .iter()
-                .flat_map(|(_, i, _)| self.values[*i].iter().flatten().copied())
-                .fold(0., f64::max);
-            let limit = if unit == "%" { 1. } else { peak.max(1.) };
-            let format_value = |n| match unit {
-                "%" => format!("{:.0}%", n * 100.),
-                "сеть" => format!("{}/с", data_size(n)),
-                _ => format!("{n:.0}"),
-            };
-            ui.horizontal_wrapped(|ui| {
-                for (label, index, color) in lines {
-                    let value = if unit == "пакеты" {
-                        self.values[*index]
-                            .iter()
-                            .any(Option::is_some)
-                            .then(|| self.values[*index].iter().flatten().sum())
-                    } else {
-                        self.values[*index].iter().rev().find_map(|v| *v)
-                    };
-                    ui.label(
-                        T::new(format!(
-                            "{label} {}",
-                            value.map_or("—".into(), format_value)
-                        ))
-                        .color(*color),
-                    );
-                }
-            });
-            let (rect, response) = ui
-                .allocate_exact_size(egui::vec2(ui.available_width(), 120.), egui::Sense::hover());
-            let plot = rect.shrink2(egui::vec2(3., 6.));
-            let painter = ui.painter();
-            for fraction in [0., 0.5, 1.] {
-                let y = egui::lerp(plot.y_range(), fraction);
-                painter.line_segment(
-                    [egui::pos2(plot.left(), y), egui::pos2(plot.right(), y)],
-                    (1., LINE),
-                );
-            }
-            if lines
-                .iter()
-                .all(|(_, i, _)| self.values[*i].iter().all(Option::is_none))
-            {
-                painter.text(
-                    plot.center(),
-                    egui::Align2::CENTER_CENTER,
-                    "Пока нет замеров",
-                    egui::FontId::proportional(14.),
-                    MUTED,
-                );
-            }
-            let width = plot.width() / BINS as f32;
-            for (_, index, color) in lines {
-                let mut previous = None;
-                for (i, value) in self.values[*index].iter().enumerate() {
-                    let x = plot.left() + width * (i as f32 + 0.5);
-                    let current = value.map(|n| {
-                        egui::pos2(
-                            x,
-                            plot.bottom() - plot.height() * (n / limit).clamp(0., 1.) as f32,
-                        )
-                    });
-                    if let Some(point) = current {
-                        if unit == "пакеты" {
-                            let half = if *index == 4 { 1. } else { -1. };
-                            painter.rect_filled(
-                                egui::Rect::from_min_max(
-                                    egui::pos2(
-                                        x + width * (half * 0.21 - 0.18),
-                                        point.y.min(plot.bottom() - 1.),
-                                    ),
-                                    egui::pos2(x + width * (half * 0.21 + 0.18), plot.bottom()),
-                                ),
-                                1.,
-                                *color,
-                            );
-                        } else if let Some(last) = previous {
-                            painter.line_segment([last, point], (2., *color));
-                        } else {
-                            painter.circle_filled(point, 2., *color);
-                        }
-                    }
-                    previous = current;
-                }
-            }
-            if let Some(pos) = response.hover_pos() {
-                let index = (((pos.x - plot.left()) / width) as usize).min(BINS - 1);
-                let x = plot.left() + width * (index as f32 + 0.5);
-                painter.line_segment(
-                    [egui::pos2(x, plot.top()), egui::pos2(x, plot.bottom())],
-                    (1., MUTED),
-                );
-                let stamp = self.start + (self.end - self.start) / BINS as i64 * index as i64;
-                response.on_hover_ui(|ui| {
-                    ui.label(when(stamp));
-                    for (label, row, _) in lines {
-                        ui.label(format!(
-                            "{label} {}",
-                            self.values[*row][index].map_or("—".into(), format_value)
-                        ));
-                    }
-                });
-            }
-            ui.horizontal(|ui| {
-                hint(ui, &when(self.start));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    hint(ui, &when(self.end - 1))
-                });
-            });
+                .map(|&(label, index, color)| charts::Line {
+                    label,
+                    values: &self.values[index],
+                    color,
+                })
+                .collect();
+            charts::plot(ui, &series, self.start, self.end, unit);
         });
     }
 }
