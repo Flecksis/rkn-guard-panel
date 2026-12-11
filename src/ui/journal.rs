@@ -458,3 +458,43 @@ fn packet_rows(ui: &mut Ui, db: &Connection, key: &Query, offset: usize) -> Resu
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn scan_needs_distinct_ports_on_one_host_in_a_sliding_window() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        db.execute_batch(include_str!("../schema.sql"))?;
+        for (host, time, port, flags) in [
+            ("a", 298, 1, "SYN"),
+            ("a", 299, 2, "SYN"),
+            ("a", 301, 3, "SYN"),
+            ("a", 302, 4, "SYN"),
+            ("a", 303, 4, "SYN"),
+            ("b", 304, 5, "SYN"),
+            ("a", 305, 5, "SYN ACK"),
+            ("a", 606, 6, "SYN"),
+        ] {
+            db.execute(
+                "INSERT INTO events VALUES(?,?,'192.0.2.1','TCP',?,?)",
+                params![host, time, port, flags],
+            )?;
+        }
+        let q = Query {
+            host: String::new(),
+            term: String::new(),
+            start: 0,
+            end: 700,
+            revision: (0, 0),
+        };
+        assert_eq!(q.summary(&db)?.scans, 0);
+        db.execute(
+            "INSERT INTO events VALUES('a',306,'192.0.2.1','UDP',5,NULL)",
+            [],
+        )?;
+        assert_eq!(q.summary(&db)?.scans, 1);
+        assert_eq!(kind("TCP", "ACK PSH FIN URGP=0"), "Завершение соединения");
+        Ok(())
+    }
+}
