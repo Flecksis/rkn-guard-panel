@@ -172,6 +172,7 @@ pub(super) struct Management {
     pub catalogs: BTreeMap<String, Option<Result<crate::catalog::Catalog, String>>>,
     source: Option<(bool, String)>,
     adding: bool,
+    confirm_reinstall: bool,
     search: String,
     group: usize,
     action: usize,
@@ -189,6 +190,7 @@ impl Default for Management {
             catalogs: Default::default(),
             source: None,
             adding: false,
+            confirm_reinstall: false,
             search: String::new(),
             group: 2,
             action: 0,
@@ -242,47 +244,65 @@ impl Management {
         selected: &HashSet<String>,
         workers: &HashMap<String, Worker>,
     ) {
-        ui.label(format!("Выбрано серверов: {}", selected.len()));
         ui.horizontal_wrapped(|ui| {
             for (i, label) in [
                 (2, "Списки"),
+                (0, "IP и исключения"),
+                (3, "Правила банов"),
                 (1, "Расписание"),
-                (0, "IP и баны"),
-                (3, "Переустановка"),
+                (4, "Переустановка"),
             ] {
-                if ui.selectable_label(self.group == i, label).clicked() && self.group != i {
+                if ui
+                    .selectable_label(self.group == i, display(label, 14.))
+                    .clicked()
+                    && self.group != i
+                {
                     self.group = i;
                     self.action = 0;
                     self.value.clear();
+                    self.adding = false;
+                    self.source = None;
+                    self.selected_rule = None;
+                    self.confirm_reinstall = false;
                 }
             }
         });
         ui.separator();
+        if selected.is_empty() {
+            ui.add_space(16.);
+            ui.label(display("Выберите серверы", 20.));
+            hint(
+                ui,
+                "Отметьте один или несколько серверов слева. Здесь появятся доступные действия.",
+            );
+            return;
+        }
+        ui.label(display(GROUPS[self.group].0, 20.));
         if self.group == 2 {
             self.sources(ui, hosts, selected, workers);
         } else if self.group == 0 {
             self.ip_rules(ui, hosts, selected, workers);
         } else {
-            ui.horizontal_wrapped(|ui| {
-                let cmds = GROUPS[self.group].1;
-                let previous = self.action;
-                egui::ComboBox::from_id_salt("management-action")
-                    .selected_text(cmds[self.action].label)
-                    .show_ui(ui, |ui| {
-                        for (i, command) in cmds.iter().enumerate() {
-                            ui.selectable_value(&mut self.action, i, command.label);
+            let commands = GROUPS[self.group].1;
+            if commands.len() > 1 {
+                ui.horizontal_wrapped(|ui| {
+                    for (i, cmd) in commands.iter().enumerate() {
+                        if ui
+                            .selectable_value(&mut self.action, i, cmd.label)
+                            .changed()
+                        {
+                            self.value.clear();
                         }
-                    });
-                if previous != self.action {
-                    self.value.clear();
-                }
-            });
+                    }
+                });
+            }
             let command = &GROUPS[self.group].1[self.action];
             match command.input {
                 FIREWALL => {
                     if self.value.is_empty() {
                         self.value = "auto".into();
                     }
+                    let previous = self.value.clone();
                     egui::ComboBox::from_label(FIREWALL)
                         .selected_text(&self.value)
                         .show_ui(ui, |ui| {
@@ -290,6 +310,9 @@ impl Management {
                                 ui.selectable_value(&mut self.value, backend.into(), backend);
                             }
                         });
+                    if previous != self.value {
+                        self.confirm_reinstall = false;
+                    }
                     hint(
                         ui,
                         "Будут заново установлены rkn-guard и правила защиты. Расписание сохранится.",
@@ -298,6 +321,12 @@ impl Management {
                 "" => {}
                 input => {
                     ui.label(input);
+                    if input == RULE {
+                        hint(
+                            ui,
+                            "Укажите адрес, CIDR или AS с номером. Протокол и порты можно опустить.",
+                        );
+                    }
                     field(
                         ui,
                         &mut self.value,
@@ -335,13 +364,38 @@ impl Management {
             } else {
                 self.value.trim()
             };
+            if command.input == RULE && !value.is_empty() && !command.valid(value) {
+                ui.colored_label(
+                    C::LIGHT_RED,
+                    if command.id.ends_with("refresh") {
+                        "Укажите ASN, например AS64500."
+                    } else {
+                        "Проверьте адрес, протокол и порты."
+                    },
+                );
+            }
+            let reinstall = command.id == "reinstall";
+            if reinstall {
+                ui.checkbox(
+                    &mut self.confirm_reinstall,
+                    "Подтверждаю переустановку на выбранных серверах",
+                );
+            }
+            let label = format!("{}   ·   {}", command.label, targets.len());
+            let button = if reinstall {
+                egui::Button::new(display(label, 15.).color(C::WHITE))
+                    .fill(C::from_rgb(140, 54, 60))
+            } else {
+                egui::Button::new(display(label, 15.).color(BG)).fill(TEXT)
+            };
             if ui
                 .add_enabled(
-                    ready && command.valid(value),
-                    egui::Button::new(format!("{} · серверов {}", command.label, targets.len())),
+                    ready && command.valid(value) && (!reinstall || self.confirm_reinstall),
+                    button,
                 )
                 .clicked()
             {
+                self.confirm_reinstall = false;
                 for h in targets {
                     let sent = workers[&h.name].tx.send(Action::Manage {
                         action: command.id,
