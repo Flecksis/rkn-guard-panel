@@ -1,3 +1,4 @@
+mod analytics;
 mod charts;
 mod dashboard;
 mod history;
@@ -964,10 +965,6 @@ impl App {
             }
             ui.add_space(10.);
         });
-    }
-    fn analytics(&mut self, ui: &mut Ui) -> Result<()> {
-        self.traffic_chart(ui, None)?;
-        self.attack_table(ui, None)
     }
     fn attack_table(&mut self, ui: &mut Ui, server: Option<&str>) -> Result<()> {
         if !self.hosts.iter().any(|h| h.name == self.attack_filter) {
