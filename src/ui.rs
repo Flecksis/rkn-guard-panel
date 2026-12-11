@@ -141,6 +141,7 @@ pub struct App {
     detail: Option<String>,
     day: bool,
     packet_hours: Option<i64>,
+    chart_hours: i64,
     dragging: Option<String>,
     filter: String,
     scope: String,
@@ -262,6 +263,7 @@ impl App {
             detail: None,
             day: false,
             packet_hours: None,
+            chart_hours: 24,
             dragging: None,
             filter: String::new(),
             scope: String::new(),
@@ -1120,88 +1122,9 @@ impl App {
         Ok(())
     }
     fn analytics(&mut self, ui: &mut Ui) -> Result<()> {
-        let now = chrono::Utc::now().timestamp() / 3600;
-        let mut bins = [None; 24];
-        let mut q=self.db.prepare("SELECT time/3600,sum(dropped_packets) FROM samples WHERE time/3600 BETWEEN ? AND ? GROUP BY time/3600")?;
-        for row in q.query_map(params![now - 23, now], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?))
-        })? {
-            let (hour, n) = row?;
-            bins[(hour - now + 23) as usize] = n;
-        }
-        card().show(ui, |ui| {
-            ui.heading("Отброшенные пакеты");
-            hint(ui, "По часам за последние 24 часа");
-            let peak = bins.iter().flatten().copied().max().unwrap_or(0);
-            let max = peak.max(1);
-            let (r, _) = ui
-                .allocate_exact_size(egui::vec2(ui.available_width(), 154.), egui::Sense::hover());
-            let p = ui.painter();
-            let plot = r.shrink2(egui::vec2(4., 16.));
-            for j in 0..4 {
-                let y = plot.bottom() - j as f32 * plot.height() / 3.;
-                p.line_segment(
-                    [egui::pos2(plot.left(), y), egui::pos2(plot.right(), y)],
-                    (1., LINE),
-                );
-            }
-            for (i, v) in bins.iter().enumerate() {
-                if let Some(n) = v {
-                    let w = plot.width() / 24.;
-                    let x = plot.left() + i as f32 * w;
-                    p.rect_filled(
-                        egui::Rect::from_min_max(
-                            egui::pos2(
-                                x,
-                                plot.bottom()
-                                    - ((*n as f64 / max as f64) * (plot.height() - 1.) as f64)
-                                        as f32
-                                    - 1.,
-                            ),
-                            egui::pos2(x + w * 0.72, plot.bottom()),
-                        ),
-                        2.,
-                        glass::CYAN,
-                    );
-                }
-            }
-            for i in [0, 6, 12, 18, 23] {
-                let stamp = chrono::DateTime::from_timestamp((now - 23 + i) * 3600, 0)
-                    .unwrap()
-                    .with_timezone(&chrono::Local);
-                let x = egui::lerp(plot.x_range(), i as f32 / 23.);
-                let anchor = match i {
-                    0 => egui::Align2::LEFT_BOTTOM,
-                    23 => egui::Align2::RIGHT_BOTTOM,
-                    _ => egui::Align2::CENTER_BOTTOM,
-                };
-                p.text(
-                    egui::pos2(x, r.bottom() + 3.),
-                    anchor,
-                    stamp.format("%H:%M"),
-                    egui::FontId::monospace(11.),
-                    MUTED,
-                );
-            }
-            if bins.iter().all(Option::is_none) {
-                let tag = egui::Rect::from_center_size(plot.center(), egui::vec2(170., 33.));
-                p.rect_filled(tag, 16., SIDE);
-                p.rect_stroke(tag, 16., (1., LINE), egui::StrokeKind::Inside);
-                p.text(
-                    tag.center(),
-                    egui::Align2::CENTER_CENTER,
-                    "Ожидание замеров",
-                    egui::FontId::proportional(14.),
-                    MUTED,
-                );
-            } else {
-                hint(ui, &format!("Максимум за час: {peak}"))
-            }
-        });
-        drop(q);
+        self.traffic_chart(ui, None)?;
         self.attack_table(ui, None)
     }
-
     fn attack_table(&mut self, ui: &mut Ui, server: Option<&str>) -> Result<()> {
         if !self.hosts.iter().any(|h| h.name == self.attack_filter) {
             self.attack_filter.clear();

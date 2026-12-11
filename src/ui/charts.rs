@@ -19,6 +19,91 @@ pub(super) fn number(value: i64) -> String {
     result
 }
 
+pub(super) struct Traffic {
+    pub start: i64,
+    pub end: i64,
+    pub packets: Vec<Option<f64>>,
+    pub bytes: Option<i64>,
+}
+
+impl Traffic {
+    pub fn load(db: &Connection, hours: i64, end: i64) -> rusqlite::Result<Self> {
+        let start = end - hours * 3600;
+        let bins = match hours {
+            1 => 30,
+            24 => 24,
+            _ => 42,
+        };
+        let step = (end - start) / bins;
+        let mut packets = vec![None; bins as usize];
+        let mut bytes = None;
+        let mut query = db.prepare(
+            "SELECT (time-?1)/?3, sum(dropped_packets), sum(dropped_bytes)
+             FROM samples WHERE time>=?1 AND time<?2 GROUP BY 1",
+        )?;
+        let mut rows = query.query(params![start, end, step])?;
+        while let Some(row) = rows.next()? {
+            packets[row.get::<_, usize>(0)?] = row.get(1)?;
+            if let Some(value) = row.get::<_, Option<i64>>(2)? {
+                *bytes.get_or_insert(0) += value;
+            }
+        }
+        Ok(Self {
+            start,
+            end,
+            packets,
+            bytes,
+        })
+    }
+}
+
+impl App {
+    pub(super) fn traffic_chart(&mut self, ui: &mut Ui, day: Option<&Traffic>) -> Result<()> {
+        card()
+            .show(ui, |ui| -> Result<()> {
+                ui.set_width(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(display("Отброшенные пакеты", 20.));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        for (hours, label) in [(168, "7 дней"), (24, "24 часа"), (1, "1 час")]
+                        {
+                            ui.selectable_value(&mut self.chart_hours, hours, label);
+                        }
+                    });
+                });
+                let loaded;
+                let data = if let Some(summary) = day.filter(|_| self.chart_hours == 24) {
+                    summary
+                } else {
+                    loaded = Traffic::load(
+                        &self.db,
+                        self.chart_hours,
+                        chrono::Utc::now().timestamp() + 1,
+                    )?;
+                    &loaded
+                };
+                let step = match self.chart_hours {
+                    1 => "За 2 минуты",
+                    24 => "За час",
+                    _ => "За 4 часа",
+                };
+                plot(
+                    ui,
+                    &[Line {
+                        label: step,
+                        values: &data.packets,
+                        color: glass::ACCENT,
+                    }],
+                    data.start,
+                    data.end,
+                    "пакеты",
+                );
+                Ok(())
+            })
+            .inner
+    }
+}
+
 pub(super) fn plot(ui: &mut Ui, lines: &[Line<'_>], start: i64, end: i64, unit: &str) {
     let bars = unit == "пакеты";
     let count = lines[0].values.len();
