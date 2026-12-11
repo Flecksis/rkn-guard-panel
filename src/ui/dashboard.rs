@@ -3,6 +3,66 @@ use egui::{Align, Layout, Rect, Sense, pos2, vec2};
 
 impl App {
     pub(super) fn overview(&mut self, ui: &mut Ui) -> Result<()> {
+        if !self.hosts.is_empty() {
+            let width = ((ui.available_width() - 2. * ui.spacing().item_spacing.x) / 3.).min(280.);
+            egui::ScrollArea::horizontal()
+                .id_salt("quick-hosts")
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        for host in &self.hosts {
+                            let online = self.status.get(&host.name).is_some_and(|s| is_online(s));
+                            let (rect, response) =
+                                ui.allocate_exact_size(vec2(width, 66.), Sense::click());
+                            let p = ui.painter();
+                            let active = response.hovered() || response.has_focus();
+                            p.rect_filled(rect, 15., if active { SIDE } else { CARD });
+                            p.rect_stroke(
+                                rect,
+                                15.,
+                                (1., if active { TEXT } else { LINE }),
+                                egui::StrokeKind::Inside,
+                            );
+                            let text = p.with_clip_rect(rect.shrink2(vec2(16., 3.)));
+                            text.text(
+                                rect.min + vec2(16., 10.),
+                                egui::Align2::LEFT_TOP,
+                                &host.name,
+                                egui::FontId::new(16., egui::FontFamily::Name(DISPLAY_FONT.into())),
+                                TEXT,
+                            );
+                            let (status, color) = if online {
+                                ("На связи", glass::CYAN)
+                            } else if !host.active {
+                                ("Опрос выключен", MUTED)
+                            } else if self
+                                .status
+                                .get(&host.name)
+                                .is_none_or(|s| s.starts_with("Подключение"))
+                            {
+                                ("Подключение…", MUTED)
+                            } else {
+                                ("Проверить статус", C::from_rgb(240, 191, 135))
+                            };
+                            p.circle_filled(rect.min + vec2(20., 46.), 3.5, color);
+                            text.text(
+                                rect.min + vec2(31., 46.),
+                                egui::Align2::LEFT_CENTER,
+                                status,
+                                egui::FontId::proportional(14.),
+                                MUTED,
+                            );
+                            if response
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text(format!("Статистика · {}", host.name))
+                                .clicked()
+                            {
+                                self.detail = Some(host.name.clone());
+                            }
+                        }
+                    });
+                });
+            ui.add_space(5.);
+        }
         let data = charts::Traffic::load(&self.db, 24, chrono::Utc::now().timestamp() + 1)?;
         let total = data.packets.iter().flatten().copied().reduce(|a, b| a + b);
         let packets = total.map_or("—".into(), |n| charts::number(n as i64));
