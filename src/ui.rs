@@ -606,16 +606,16 @@ impl App {
             .unwrap_or_default();
         let count = |n: Option<i64>| n.map_or("—".into(), |n| n.to_string());
         ui.horizontal_wrapped(|ui| {
-            ui.label("Отброшено по счётчикам")
+            ui.label(T::new("Всего отброшено").color(MUTED))
                 .on_hover_text("Включая пакеты до привязки, пока счётчики файрволла не сброшены");
-            ui.strong(format!("{} пакетов", count(packets)));
+            ui.label(display(format!("{} пакетов", count(packets)), 16.));
             ui.label(bytes.map_or("—".into(), |n| data_size(n as f64)));
             ui.label(T::new(format!("IPv4 {}   IPv6 {}", count(v4), count(v6))).color(MUTED));
         });
         ui.horizontal_wrapped(|ui| {
             hint(ui, "За 24 ч");
             let measured = match (day_packets, day_bytes) {
-                (Some(packets), Some(bytes)) => format!("По замерам {packets} пакетов, {}", data_size(bytes as f64)),
+                (Some(packets), Some(bytes)) => format!("{} пакетов   ·   {}", charts::number(packets),data_size(bytes as f64)),
                 _ => "Пока нет замеров прироста".into(),
             };
             ui.label(measured);
@@ -763,7 +763,7 @@ impl App {
                 self.remove.clear();
             }
             if selected.is_empty() {
-                hint(ui, "Отметьте серверы для групповых действий");
+                hint(ui, "Выберите серверы или откройте управление в карточке");
                 return;
             }
             hint(ui, &format!("Выбрано {}", self.selected.len()));
@@ -851,7 +851,6 @@ impl App {
                 }
             });
         }
-        ui.separator();
     }
 
     fn servers(&mut self, ui: &mut Ui) {
@@ -866,9 +865,10 @@ impl App {
         for (index, h) in hosts.iter().enumerate() {
             let active = self.selected.contains(&h.name);
             let row = card()
-                .inner_margin(12)
+                .inner_margin(18)
+                .stroke((1., if active { TEXT } else { LINE }))
                 .fill(if active {
-                    C::from_rgb(44, 57, 60)
+                    C::from_rgb(35, 40, 48)
                 } else {
                     CARD
                 })
@@ -1356,7 +1356,11 @@ impl eframe::App for App {
                     });
                 }
                 if self.page == Page::Servers && !self.hosts.is_empty() {
-                    self.server_toolbar(ui);
+                    card().inner_margin(12).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        self.server_toolbar(ui);
+                    });
+                    ui.add_space(5.);
                 }
                 egui::ScrollArea::vertical()
                     .id_salt(self.page)
