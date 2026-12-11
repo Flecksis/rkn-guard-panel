@@ -1,4 +1,5 @@
 mod charts;
+mod dashboard;
 mod history;
 mod journal_dates;
 mod management;
@@ -124,6 +125,7 @@ pub struct App {
     updater: crate::update::Updater,
     _profile_lock: std::fs::File,
     logo: egui::TextureHandle,
+    landscape: egui::TextureHandle,
     db: Connection,
     path: PathBuf,
     hosts: Vec<Host>,
@@ -246,6 +248,11 @@ impl App {
             updater: crate::update::Updater::start(),
             _profile_lock: profile_lock,
             logo,
+            landscape: cc.egui_ctx.load_texture(
+                "ridge",
+                dashboard::landscape(),
+                egui::TextureOptions::LINEAR,
+            ),
             db,
             path,
             hosts,
@@ -939,50 +946,6 @@ impl App {
             ui.add_space(10.);
         });
     }
-    fn overview(&mut self, ui: &mut Ui) {
-        let (packets,bytes):(Option<i64>,Option<i64>)=self.db.query_row("SELECT sum(dropped_packets),sum(dropped_bytes) FROM samples WHERE time>=strftime('%s','now')-86400",[],|r|Ok((r.get(0)?,r.get(1)?))).unwrap_or_default();
-        let stats = [
-            ("Серверы", self.hosts.len().to_string()),
-            (
-                "Отброшено за 24 ч",
-                packets.map(|x| x.to_string()).unwrap_or("—".into()),
-            ),
-            (
-                "Объём за 24 ч",
-                bytes
-                    .map(|x| format!("{:.1} МиБ", x as f64 / 1048576.))
-                    .unwrap_or("—".into()),
-            ),
-        ];
-        ui.columns(3, |cols| {
-            for (index, (col, (label, value))) in cols.iter_mut().zip(stats).enumerate() {
-                card().show(col, |u| {
-                    u.set_min_width((u.available_width()).max(60.));
-                    let tint = [glass::ACCENT, glass::BLUE, glass::CYAN][index];
-                    u.horizontal(|u| {
-                        let (r, _) =
-                            u.allocate_exact_size(egui::vec2(30., 30.), egui::Sense::hover());
-                        u.painter().rect_filled(r, 8., tint.gamma_multiply(0.22));
-                        glass::glyph(u.painter(), r.center(), [1, 0, 3][index], tint);
-                        hint(u, label);
-                    });
-                    u.label(T::new(value).size(31.).strong());
-                });
-            }
-        });
-        ui.add_space(16.);
-        if self.hosts.is_empty() {
-            self.empty(ui)
-        } else {
-            ui.heading("Состояние серверов");
-            for h in self.hosts.clone() {
-                card().inner_margin(14).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    self.node_metrics(ui, &h);
-                });
-            }
-        }
-    }
     fn journal(&mut self, ui: &mut Ui) -> Result<()> {
         let mut stmt = self.db.prepare(
             "SELECT name FROM panel_hosts UNION SELECT host FROM events ORDER BY 1 COLLATE NOCASE",
@@ -1392,11 +1355,7 @@ impl eframe::App for App {
                     .id_salt(self.page)
                     .show(ui, |ui| {
                         let result = match self.page {
-                            Page::Overview => {
-                                self.overview(ui);
-                                ui.add_space(12.);
-                                self.analytics(ui)
-                            }
+                            Page::Overview => self.overview(ui),
                             Page::Servers => {
                                 self.servers(ui);
                                 Ok(())
