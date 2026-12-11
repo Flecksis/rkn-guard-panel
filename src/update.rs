@@ -355,6 +355,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn periodic_check_keeps_badge_and_never_overlaps_download() {
+        let now = Instant::now();
+        let mut updater = Updater {
+            state: State::Checked(Check::Current),
+            next_check: now + CHECK_INTERVAL,
+        };
+        assert!(!updater.due(now + Duration::from_secs(119)));
+        assert!(updater.due(now + Duration::from_secs(120)));
+        let (tx, rx) = mpsc::channel();
+        updater.state = State::Checking(
+            rx,
+            Some(Update {
+                tag: "v1.2.3".into(),
+                sha256: String::new(),
+                size: 1,
+            }),
+        );
+        assert_eq!(updater.available(), Some("v1.2.3"));
+        assert!(!updater.due(now + CHECK_INTERVAL));
+        tx.send(Err(anyhow::anyhow!("offline"))).unwrap();
+        updater.poll(&egui::Context::default(), false);
+        assert_eq!(updater.available(), Some("v1.2.3"));
+        updater.state = State::Downloading(mpsc::channel().1);
+        assert!(!updater.due(now + CHECK_INTERVAL));
+    }
+
+    #[test]
     fn сверка_версии_и_файла_релиза() -> Result<()> {
         assert_eq!(version("v1.10.0"), Some([1, 10, 0]));
         assert!(version("v1.0.0-beta").is_none());
