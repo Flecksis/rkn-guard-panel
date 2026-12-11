@@ -1321,32 +1321,37 @@ impl eframe::App for App {
                     self.server_detail(ui, &name);
                     return;
                 }
-                ui.horizontal_wrapped(|ui| {
-                    title(
-                        ui,
-                        match self.page {
-                            Page::Overview => "Мониторинг",
-                            Page::Servers => "Серверы",
-                            Page::Journal => "Журнал пакетов",
-                            Page::Analytics => "Аналитика",
-                        },
-                    );
-                    if !self.hosts.is_empty()
-                        && self.page == Page::Servers
-                        && main_button(ui, "Добавить по коду")
-                    {
-                        self.pair_open = true
-                    }
-                    if self.page == Page::Servers
-                        && !self.hosts.is_empty()
-                        && ui.button("Управление").clicked()
-                    {
-                        self.management.open = !self.management.open;
-                        self.management.catalogs.retain(|_, state| state.is_none());
-                        self.management.rules.retain(|_, state| state.is_none());
-                    }
-                });
-                ui.add_space(14.);
+                if self.page == Page::Servers && self.management.open && !self.hosts.is_empty() {
+                    self.manage_servers(ui);
+                    return;
+                }
+                if self.page != Page::Overview {
+                    ui.horizontal_wrapped(|ui| {
+                        title(
+                            ui,
+                            match self.page {
+                                Page::Overview => "Мониторинг",
+                                Page::Servers => "Серверы",
+                                Page::Journal => "Журнал пакетов",
+                                Page::Analytics => "Аналитика",
+                            },
+                        );
+                        if self.page == Page::Servers && !self.hosts.is_empty() {
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if main_button(ui, "Управление") {
+                                        self.open_management();
+                                    }
+                                    if ui.button("+  Добавить по коду").clicked() {
+                                        self.pair_open = true;
+                                    }
+                                },
+                            );
+                        }
+                    });
+                    ui.add_space(14.);
+                }
                 if !self.error.is_empty() {
                     ui.horizontal_wrapped(|ui| {
                         ui.colored_label(C::LIGHT_RED, &self.error);
@@ -1379,23 +1384,6 @@ impl eframe::App for App {
                         }
                     });
             });
-        if self.page == Page::Servers && self.detail.is_none() && self.management.open {
-            let mut open = true;
-            let width = (ctx.screen_rect().width() * 0.43).clamp(330., 480.);
-            egui::Window::new("Управление серверами")
-                .id(egui::Id::new("management-drawer"))
-                .anchor(egui::Align2::RIGHT_TOP, [-8., 8.])
-                .open(&mut open)
-                .collapsible(false)
-                .resizable(false)
-                .fixed_size([width, (ctx.screen_rect().height() - 48.).max(200.)])
-                .vscroll(true)
-                .show(ctx, |ui| {
-                    self.management
-                        .show(ui, &self.hosts, &self.selected, &self.workers)
-                });
-            self.management.open = open;
-        }
         if let Some((original, mut name, mut address, mut port)) = self.edit.take() {
             let mut keep = true;
             egui::Modal::new(egui::Id::new("edit-profile"))

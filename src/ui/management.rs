@@ -886,3 +886,104 @@ impl Management {
         }
     }
 }
+
+impl App {
+    pub(super) fn open_management(&mut self) {
+        self.remove.clear();
+        self.management.open = true;
+        self.management.confirm_reinstall = false;
+        self.management.catalogs.retain(|_, v| v.is_none());
+        self.management.rules.retain(|_, v| v.is_none());
+    }
+
+    pub(super) fn manage_servers(&mut self, ui: &mut Ui) {
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("←  Серверы").clicked() {
+                self.management.open = false;
+            }
+            ui.label(display("Управление серверами", 26.));
+        });
+        ui.add_space(8.);
+        let width = ui.available_width();
+        let sidebar = (width * 0.23).clamp(195., 285.);
+        let height = ui.available_height();
+        ui.horizontal_top(|ui| {
+            let gap = ui.spacing().item_spacing.x;
+            ui.allocate_ui_with_layout(
+                egui::vec2(sidebar, height),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    card().inner_margin(15).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(display(
+                            format!("Выбрано {} из {}", self.selected.len(), self.hosts.len()),
+                            17.,
+                        ));
+                        let mut all = self.selected.len() == self.hosts.len();
+                        let mut changed = ui.checkbox(&mut all, "Все серверы").changed();
+                        if changed {
+                            self.selected = if all {
+                                self.hosts.iter().map(|h| h.name.clone()).collect()
+                            } else {
+                                HashSet::new()
+                            };
+                        }
+                        ui.separator();
+                        egui::ScrollArea::vertical()
+                            .id_salt("management-hosts")
+                            .max_height((height - 145.).max(95.))
+                            .show(ui, |ui| {
+                                for h in &self.hosts {
+                                    let mut checked = self.selected.contains(&h.name);
+                                    if ui.checkbox(&mut checked, display(&h.name, 15.)).changed() {
+                                        changed = true;
+                                        if checked {
+                                            self.selected.insert(h.name.clone());
+                                        } else {
+                                            self.selected.remove(&h.name);
+                                        }
+                                    }
+                                    let (text, color) =
+                                        if self.status.get(&h.name).is_some_and(|s| is_online(s)) {
+                                            ("На связи", glass::CYAN)
+                                        } else if self.workers.contains_key(&h.name) {
+                                            ("Ожидание ответа", MUTED)
+                                        } else {
+                                            ("Сбор остановлен", MUTED)
+                                        };
+                                    ui.label(
+                                        T::new(format!("      ●   {text}")).size(13.).color(color),
+                                    );
+                                    ui.add_space(4.);
+                                }
+                            });
+                        if changed {
+                            self.management.confirm_reinstall = false;
+                            self.management.source = None;
+                            self.management.selected_rule = None;
+                        }
+                    });
+                },
+            );
+            ui.allocate_ui_with_layout(
+                egui::vec2(width - sidebar - gap, height),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt(("management-content", self.management.group))
+                        .show(ui, |ui| {
+                            card().inner_margin(18).show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                self.management.show(
+                                    ui,
+                                    &self.hosts,
+                                    &self.selected,
+                                    &self.workers,
+                                );
+                            });
+                        });
+                },
+            );
+        });
+    }
+}
