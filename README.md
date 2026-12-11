@@ -2,7 +2,7 @@
 <p align="center">Портативная Windows-панель для Linux-серверов, на которых установлен скрипт <a href="https://github.com/Flecksis/rkn-guard">rkn-guard</a>.</p>
 <p align="center"><a href="#подключение">Подключение</a> · <a href="#управление">Управление</a> · <a href="#сборка">Сборка</a></p>
 
-<p align="center"><img src="docs/panel.png" width="900" alt="Серверы и управление списками подсетей"></p>
+<p align="center"><img src="https://github.com/user-attachments/assets/9ecd4f2a-c437-4e61-86f9-415dac839d58" width="900" alt="Серверы и управление списками подсетей"></p>
 
 ## Подключение
 
