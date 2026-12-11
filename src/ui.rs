@@ -1198,6 +1198,18 @@ impl eframe::App for App {
                         })
                         .response
                         .on_hover_text("Версия и обновления панели");
+                        ui.menu_button(display("Поддержать автора", 14.), |ui| {
+                            ui.set_width(268.);
+                            ui.spacing_mut().item_spacing.y = 10.;
+                            ui.label(display("Поддержать автора", 18.));
+                            ui.label("Чтобы поддержать автора, пополните баланс в X3D VPN.");
+                            if main_button(ui, "Перейти в Telegram") {
+                                ui.ctx().open_url(egui::OpenUrl::new_tab(
+                                    "https://t.me/X3D_vpn_bot?start=s_RKN-GUARD",
+                                ));
+                                ui.close_menu();
+                            }
+                        });
                     });
                 });
             });
