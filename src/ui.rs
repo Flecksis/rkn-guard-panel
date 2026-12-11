@@ -1341,69 +1341,84 @@ impl eframe::App for App {
             });
         }
         ctx.request_repaint_after(Duration::from_secs(1));
-        egui::SidePanel::left("rail")
-            .resizable(false)
-            .exact_width(213.)
-            .frame(Frame::new().fill(SIDE).inner_margin(17))
+        let busy = self.pair_result.is_some()
+            || self.saving_profile
+            || self.status.values().any(|status| {
+                status.starts_with("Обновление · ") || status.starts_with("Удаление · ")
+            });
+        self.updater.poll(ctx, busy);
+        egui::TopBottomPanel::top("navigation")
+            .frame(
+                Frame::new()
+                    .fill(SIDE)
+                    .stroke((1., LINE))
+                    .inner_margin(egui::Margin::symmetric(20, 10)),
+            )
             .show(ctx, |ui| {
-                egui::TopBottomPanel::bottom("rail-footer")
-                    .exact_height(132.)
-                    .frame(Frame::new())
-                    .show_inside(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 5.;
-                        ui.add_space(6.);
-                        let online = self
-                            .hosts
-                            .iter()
-                            .filter(|h| self.status.get(&h.name).is_some_and(|s| is_online(s)))
-                            .count();
-                        ui.horizontal(|ui| {
-                            let (r, _) =
-                                ui.allocate_exact_size(egui::vec2(10., 14.), egui::Sense::hover());
-                            ui.painter().circle_filled(
-                                r.center(),
-                                3.,
-                                if online > 0 { glass::CYAN } else { MUTED },
-                            );
-                            hint(ui, &format!("На связи  {online} / {}", self.hosts.len()));
-                        });
-                        ui.add_space(5.);
-                        let busy = self.pair_result.is_some()
-                            || self.saving_profile
-                            || self.status.values().any(|status| {
-                                status.starts_with("Обновление · ")
-                                    || status.starts_with("Удаление · ")
-                            });
-                        self.updater.show(ui, busy);
-                    });
-                egui::ScrollArea::vertical()
-                    .id_salt("rail-navigation")
-                    .show(ui, |ui| {
-                        ui.add_space(8.);
-                        ui.horizontal(|ui| {
-                            ui.add(
-                                egui::Image::new((self.logo.id(), egui::vec2(36., 35.)))
-                                    .corner_radius(9.),
-                            );
-                            ui.label(T::new(crate::APP_NAME).strong().size(17.).color(glass::ACCENT));
-                        });
-                        ui.add_space(18.);
-                        for (index, (p, label)) in [
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::Image::new((self.logo.id(), egui::vec2(34., 34.))).corner_radius(8.),
+                    );
+                    let compact = ui.available_width() < 900.;
+                    if ui.available_width() > 780. {
+                        ui.label(display("rkn-guard", 19.));
+                    }
+                    ui.add_space(if compact { 0. } else { 14. });
+                    ui.spacing_mut().item_spacing.x = 5.;
+                    if compact {
+                        ui.spacing_mut().button_padding.x = 7.;
+                    }
+                    ui.scope(|ui| {
+                        let visuals = ui.visuals_mut();
+                        visuals.widgets.inactive.weak_bg_fill = C::TRANSPARENT;
+                        visuals.widgets.inactive.bg_stroke = egui::Stroke::NONE;
+                        visuals.selection.bg_fill = C::from_rgb(43, 43, 47);
+                        visuals.selection.stroke = egui::Stroke::new(1_f32, LINE);
+                        for (page, label) in [
                             (Page::Overview, "Мониторинг"),
                             (Page::Servers, "Серверы"),
-                            (Page::Journal, "Журнал пакетов"),
+                            (
+                                Page::Journal,
+                                if compact {
+                                    "Журнал"
+                                } else {
+                                    "Журнал пакетов"
+                                },
+                            ),
                             (Page::Analytics, "Аналитика"),
-                        ]
-                        .into_iter()
-                        .enumerate()
-                        {
-                            if glass::nav(ui, label, index, self.page == p) {
+                        ] {
+                            let selected = self.page == page;
+                            if ui
+                                .add(
+                                    egui::Button::new(display(label, 15.).color(if selected {
+                                        TEXT
+                                    } else {
+                                        MUTED
+                                    }))
+                                    .selected(selected)
+                                    .corner_radius(18.)
+                                    .min_size(egui::vec2(0., 36.)),
+                                )
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .clicked()
+                            {
                                 self.detail = None;
                                 self.remove.clear();
-                                self.page = p;
+                                self.management.open = false;
+                                self.page = page;
                             }
                         }
                     });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let version = format!("v{}", crate::update::VERSION);
+                        ui.menu_button(version, |ui| {
+                            ui.set_min_width(180.);
+                            self.updater.show(ui, busy);
+                        })
+                        .response
+                        .on_hover_text("Версия и обновления панели");
+                    });
+                });
             });
         egui::CentralPanel::default()
             .frame(Frame::new().fill(BG).inner_margin(24))

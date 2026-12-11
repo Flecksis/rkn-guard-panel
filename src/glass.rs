@@ -1,4 +1,4 @@
-use egui::{Color32 as C, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Color32 as C, Pos2, Rect, Sense, Stroke, Ui, vec2};
 
 pub const ACCENT: C = C::from_rgb(211, 224, 240);
 pub const CYAN: C = C::from_rgb(152, 211, 189);
@@ -157,43 +157,4 @@ pub fn glyph(p: &egui::Painter, center: Pos2, index: usize, color: C) {
             }
         }
     }
-}
-pub fn nav(ui: &mut Ui, label: &str, index: usize, selected: bool) -> bool {
-    let (r, response) = ui.allocate_exact_size(vec2(ui.available_width(), 42.), Sense::click());
-    let p = ui.painter();
-    let color = if selected {
-        ACCENT
-    } else {
-        C::from_rgb(180, 186, 207)
-    };
-    if selected || response.hovered() {
-        p.rect_filled(
-            r,
-            9.,
-            if selected {
-                C::from_rgb(48, 56, 61)
-            } else {
-                C::from_rgb(40, 44, 47)
-            },
-        );
-    }
-    if selected {
-        p.rect_filled(
-            Rect::from_center_size(pos2(r.left() + 1.5, r.center().y), vec2(3., 16.)),
-            2.,
-            ACCENT,
-        );
-    }
-    glyph(p, pos2(r.left() + 22., r.center().y), index, color);
-    p.text(
-        pos2(r.left() + 42., r.center().y),
-        egui::Align2::LEFT_CENTER,
-        label,
-        egui::FontId::proportional(15.),
-        color,
-    );
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, label)
-    });
-    response.clicked()
 }

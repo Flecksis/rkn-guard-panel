@@ -214,7 +214,6 @@ impl Updater {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, busy: bool) {
-        self.poll(ui.ctx(), busy);
         ui.label(egui::RichText::new(format!("Панель {VERSION}")).strong());
         let (status, button) = match &self.0 {
             State::Checking(_) => ("Проверяем GitHub…".into(), None),
@@ -257,7 +256,7 @@ impl Updater {
         }
     }
 
-    fn poll(&mut self, ctx: &egui::Context, busy: bool) {
+    pub(crate) fn poll(&mut self, ctx: &egui::Context, busy: bool) {
         match &self.0 {
             State::Checking(receiver) => {
                 if let Some(result) = received(receiver) {
