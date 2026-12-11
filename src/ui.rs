@@ -1185,7 +1185,13 @@ impl eframe::App for App {
                         }
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let version = format!("v{}", crate::update::VERSION);
+                        let version = match self.updater.available() {
+                            Some(tag) => {
+                                display(format!("Доступна v{}", tag.trim_start_matches('v')), 14.)
+                                    .color(glass::CYAN)
+                            }
+                            None => T::new(format!("v{}", crate::update::VERSION)),
+                        };
                         ui.menu_button(version, |ui| {
                             ui.set_min_width(180.);
                             self.updater.show(ui, busy);
