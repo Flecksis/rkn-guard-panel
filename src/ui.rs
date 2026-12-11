@@ -973,7 +973,7 @@ impl App {
         card().show(ui, |ui| -> Result<()> {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
-                ui.heading("Топ атак");
+                ui.label(display("Источники по числу событий", 20.));
                 if server.is_none() {
                     egui::ComboBox::from_id_salt("attack-server")
                         .selected_text(if self.attack_filter.is_empty() { "Все серверы" } else { &self.attack_filter })
@@ -1009,7 +1009,17 @@ impl App {
                     ui.end_row();
                     while let Some(row) = rows.next()? {
                         if server.is_none() { ui.label(row.get::<_, String>(0)?); }
-                        ui.monospace(row.get::<_, String>(1)?);
+                        let ip:String=row.get(1)?;
+                        if ui.link(&ip).on_hover_text("Найти адрес в журнале").clicked() {
+                            self.scope=row.get(0)?;
+                            self.filter=ip;
+                            self.journal_dates=Default::default();
+                            self.journal_view=Default::default();
+                            self.journal_view.events=true;
+                            self.offset=0;
+                            self.detail=None;
+                            self.page=Page::Journal;
+                        }
                         hint(ui, &row.get::<_, String>(2)?);
                         ui.label(row.get::<_, String>(3)?);
                         ui.strong(row.get::<_, i64>(4)?.to_string());
