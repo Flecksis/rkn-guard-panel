@@ -684,6 +684,16 @@ impl Management {
             .filter(|n| !present(self, n, &key))
             .cloned()
             .collect();
+        if !input.is_empty() && !cmd(add, add_label, kind).valid(&input) {
+            hint(
+                ui,
+                if self.exception {
+                    "Проверьте IP, подсеть или ASN и порты."
+                } else {
+                    "Здесь нужен один IP. Для подсети, ASN или портов откройте «Правила банов»."
+                },
+            );
+        }
         self.action_button(ui, add, add_label, absent, &input, workers, kind);
         if union.is_empty() && known.len() == targets.len() {
             hint(
@@ -794,7 +804,13 @@ impl Management {
             .filter(|n| workers.contains_key(n) && !self.pending(n))
             .collect();
         let enabled = !names.is_empty() && cmd(id, label, kind).valid(url);
-        let button = egui::Button::new(format!("{label} · {}", names.len()));
+        let danger = matches!(id, "remove" | "exception-delete" | "unban");
+        let text = display(format!("{label}   ·   {}", names.len()), 14.);
+        let button = if danger {
+            egui::Button::new(text.color(C::LIGHT_RED))
+        } else {
+            egui::Button::new(text.color(BG)).fill(TEXT)
+        };
         if ui
             .add_enabled(enabled, button)
             .on_hover_text(names.join(", "))
