@@ -534,7 +534,7 @@ impl Management {
                         ui.label(&h.name);
                         ui.colored_label(
                             if state.starts_with("Включён") {
-                                MINT
+                                glass::ACCENT
                             } else {
                                 MUTED
                             },

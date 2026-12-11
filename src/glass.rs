@@ -1,8 +1,8 @@
 use egui::{Color32 as C, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 
-pub const ACCENT: C = C::from_rgb(169, 200, 214);
-pub const CYAN: C = C::from_rgb(132, 184, 170);
-pub const BLUE: C = C::from_rgb(155, 172, 186);
+pub const ACCENT: C = C::from_rgb(211, 224, 240);
+pub const CYAN: C = C::from_rgb(152, 211, 189);
+pub const BLUE: C = C::from_rgb(157, 181, 220);
 
 pub fn profile_row<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
     ui.allocate_ui_with_layout(

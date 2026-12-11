@@ -18,31 +18,38 @@ use std::{
     time::Duration,
 };
 
-const BG: C = C::from_rgb(28, 30, 32);
-const SIDE: C = C::from_rgb(34, 36, 38);
-const CARD: C = C::from_rgb(38, 41, 43);
-const LINE: C = C::from_rgb(69, 74, 78);
-const MUTED: C = C::from_rgb(178, 185, 190);
-const MINT: C = glass::ACCENT;
+const BG: C = C::from_rgb(3, 3, 4);
+const SIDE: C = C::from_rgb(19, 19, 21);
+const CARD: C = C::from_rgb(22, 22, 23);
+const LINE: C = C::from_rgb(46, 46, 50);
+const MUTED: C = C::from_rgb(178, 179, 185);
+const TEXT: C = C::from_rgb(244, 244, 246);
+const DISPLAY_FONT: &str = "Segoe UI Bold";
 fn card() -> Frame {
     Frame::new()
         .fill(CARD)
         .stroke((1., LINE))
-        .corner_radius(11)
-        .inner_margin(18)
+        .corner_radius(20)
+        .inner_margin(21)
 }
 fn title(ui: &mut Ui, s: &str) {
-    ui.label(T::new(s).size(26.).strong());
+    ui.label(display(s, 32.));
+}
+fn display(text: impl Into<String>, size: f32) -> T {
+    T::new(text).font(egui::FontId::new(
+        size,
+        egui::FontFamily::Name(DISPLAY_FONT.into()),
+    ))
 }
 fn hint(ui: &mut Ui, s: &str) {
     ui.label(T::new(s).color(MUTED));
 }
 fn main_button(ui: &mut Ui, s: &str) -> bool {
     ui.add(
-        egui::Button::new(T::new(s).color(BG).strong())
-            .fill(MINT)
-            .corner_radius(8.)
-            .min_size(egui::vec2(140., 34.)),
+        egui::Button::new(display(s, 15.).color(BG))
+            .fill(TEXT)
+            .corner_radius(12.)
+            .min_size(egui::vec2(144., 40.)),
     )
     .clicked()
 }
@@ -147,34 +154,46 @@ pub struct App {
 }
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Result<Self> {
-        if let Some(font) = std::env::var_os("WINDIR")
-            .and_then(|d| std::fs::read(PathBuf::from(d).join("Fonts/segoeui.ttf")).ok())
-        {
-            let mut fonts = egui::FontDefinitions::default();
-            fonts
-                .font_data
-                .insert("Segoe UI".into(), egui::FontData::from_owned(font).into());
-            fonts
-                .families
-                .get_mut(&egui::FontFamily::Proportional)
-                .unwrap()
-                .insert(0, "Segoe UI".into());
-            cc.egui_ctx.set_fonts(fonts);
+        let mut fonts = egui::FontDefinitions::default();
+        let display_family = egui::FontFamily::Name(DISPLAY_FONT.into());
+        fonts.families.insert(
+            display_family.clone(),
+            fonts.families[&egui::FontFamily::Proportional].clone(),
+        );
+        if let Some(dir) = std::env::var_os("WINDIR") {
+            let dir = PathBuf::from(dir).join("Fonts");
+            for (file, name, family) in [
+                ("segoeui.ttf", "Segoe UI", egui::FontFamily::Proportional),
+                ("segoeuib.ttf", DISPLAY_FONT, display_family),
+            ] {
+                if let Ok(font) = std::fs::read(dir.join(file)) {
+                    fonts
+                        .font_data
+                        .insert(name.into(), egui::FontData::from_owned(font).into());
+                    fonts
+                        .families
+                        .get_mut(&family)
+                        .unwrap()
+                        .insert(0, name.into());
+                }
+            }
         }
+        cc.egui_ctx.set_fonts(fonts);
         let mut style = (*cc.egui_ctx.style()).clone();
         style.visuals = egui::Visuals::dark();
         style.visuals.panel_fill = BG;
         style.visuals.window_fill = SIDE;
-        style.visuals.override_text_color = Some(C::from_rgb(231, 237, 240));
+        style.visuals.override_text_color = Some(TEXT);
         style.visuals.widgets.inactive.bg_fill = CARD;
-        style.visuals.selection.bg_fill = C::from_rgb(63, 84, 96);
-        style.visuals.widgets.hovered.bg_fill = C::from_rgb(58, 64, 68);
-        style.visuals.widgets.hovered.weak_bg_fill = C::from_rgb(58, 64, 68);
-        style.visuals.widgets.active.bg_fill = C::from_rgb(69, 78, 83);
-        style.visuals.extreme_bg_color = C::from_rgb(24, 26, 28);
-        style.visuals.window_corner_radius = 8.into();
+        style.visuals.selection.bg_fill = C::from_rgb(47, 49, 56);
+        style.visuals.widgets.hovered.bg_fill = C::from_rgb(48, 48, 52);
+        style.visuals.widgets.hovered.weak_bg_fill = C::from_rgb(48, 48, 52);
+        style.visuals.widgets.active.bg_fill = C::from_rgb(59, 59, 65);
+        style.visuals.widgets.active.weak_bg_fill = C::from_rgb(59, 59, 65);
+        style.visuals.extreme_bg_color = C::from_rgb(13, 13, 15);
+        style.visuals.window_corner_radius = 18.into();
         style.visuals.window_stroke = egui::Stroke::new(1_f32, LINE);
-        style.visuals.widgets.inactive.weak_bg_fill = C::from_rgb(49, 53, 56);
+        style.visuals.widgets.inactive.weak_bg_fill = C::from_rgb(31, 31, 34);
         style.visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1_f32, LINE);
         style.visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1_f32, MUTED);
         style.visuals.selection.stroke = egui::Stroke::new(1.5_f32, glass::ACCENT);
@@ -194,7 +213,10 @@ impl App {
             .insert(egui::TextStyle::Body, egui::FontId::proportional(15.));
         style
             .text_styles
-            .insert(egui::TextStyle::Button, egui::FontId::proportional(14.5));
+            .insert(egui::TextStyle::Button, egui::FontId::proportional(15.));
+        style
+            .text_styles
+            .insert(egui::TextStyle::Heading, egui::FontId::proportional(21.));
         style.spacing.item_spacing = egui::vec2(10., 9.);
         cc.egui_ctx.set_style(style);
         let path = db::path()?;
@@ -1363,7 +1385,7 @@ impl eframe::App for App {
                                 egui::Image::new((self.logo.id(), egui::vec2(36., 35.)))
                                     .corner_radius(9.),
                             );
-                            ui.label(T::new(crate::APP_NAME).strong().size(17.).color(MINT));
+                            ui.label(T::new(crate::APP_NAME).strong().size(17.).color(glass::ACCENT));
                         });
                         ui.add_space(18.);
                         for (index, (p, label)) in [
