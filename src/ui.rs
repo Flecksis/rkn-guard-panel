@@ -96,12 +96,19 @@ fn data_size(bytes: f64) -> String {
 fn meter(ui: &mut Ui, label: &str, fraction: Option<f64>, detail: String) {
     ui.vertical(|ui| {
         let value = fraction.map_or("—".into(), |value| format!("{:.0}%", value * 100.));
-        ui.label(T::new(format!("{label}  {value}  {detail}")).size(13.));
+        ui.horizontal_wrapped(|ui| {
+            ui.label(display(format!("{label}   {value}"), 14.));
+            ui.label(T::new(detail).size(12.).color(MUTED));
+        });
         ui.add(
             egui::ProgressBar::new(fraction.unwrap_or_default() as f32)
-                .desired_width(135.)
-                .desired_height(4.)
-                .fill(glass::CYAN),
+                .desired_width(ui.available_width())
+                .desired_height(6.)
+                .fill(if fraction.unwrap_or_default() > 0.9 {
+                    C::from_rgb(240, 190, 130)
+                } else {
+                    glass::CYAN
+                }),
         );
     });
 }
@@ -625,21 +632,21 @@ impl App {
         if let Ok(Some(m)) = db::metrics(&self.db, &host.name) {
             let sys = m.system;
             let ratio = |used: u64, total: u64| (total > 0).then(|| used as f64 / total as f64);
-            ui.horizontal_wrapped(|ui| {
+            ui.columns(3, |cols| {
                 meter(
-                    ui,
+                    &mut cols[0],
                     "CPU",
                     m.cpu,
                     sys.cores.map_or("".into(), |n| format!("{n} ядер")),
                 );
                 meter(
-                    ui,
+                    &mut cols[1],
                     "RAM",
                     ratio(sys.mem_used, sys.mem_total),
                     data_size(sys.mem_total as f64),
                 );
                 meter(
-                    ui,
+                    &mut cols[2],
                     "Диск /",
                     ratio(sys.disk_used, sys.disk_total),
                     data_size(sys.disk_total as f64),
