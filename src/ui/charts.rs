@@ -321,3 +321,36 @@ pub(super) fn plot(ui: &mut Ui, lines: &[Line<'_>], start: i64, end: i64, unit: 
         });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn rolling_window_preserves_gaps_and_zeroes() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        db.execute_batch(include_str!("../schema.sql"))?;
+        for hours in [1, 24, 168] {
+            db.execute("DELETE FROM samples", [])?;
+            let end = 1_800_001_337;
+            let start = end - hours * 3600;
+            for (time, n) in [
+                (start - 1, 99),
+                (start, 3),
+                (start + 1, 5),
+                (end - 1, 0),
+                (end, 99),
+            ] {
+                db.execute(
+                    "INSERT INTO samples VALUES('host',?1,'4','boot',0,0,?2,?2)",
+                    params![time, n],
+                )?;
+            }
+            let data = Traffic::load(&db, hours, end)?;
+            assert_eq!(data.packets[0], Some(8.));
+            assert_eq!(data.packets[1], None);
+            assert_eq!(data.packets.last(), Some(&Some(0.)));
+            assert_eq!(data.bytes, Some(8));
+        }
+        Ok(())
+    }
+}
