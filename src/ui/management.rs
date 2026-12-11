@@ -24,11 +24,11 @@ fn source_row(
     } else if response.hovered() {
         SIDE
     } else {
-        CARD
+        C::from_rgb(30, 30, 33)
     };
     p.rect(
         rect,
-        8.,
+        12.,
         fill,
         (1., if selected { glass::CYAN } else { LINE }),
         egui::StrokeKind::Inside,
@@ -412,6 +412,10 @@ impl Management {
                 self.value.clear();
             }
         });
+        hint(
+            ui,
+            "Справа указано, на скольких серверах включён список. Выберите строку для настройки.",
+        );
         let mut sources = std::collections::BTreeSet::new();
         for h in &targets {
             let name = &h.name;
@@ -440,6 +444,9 @@ impl Management {
             field(ui, &mut self.value, "https://…", false);
             let url = self.value.trim().to_string();
             let names = self.absent_hosts(&targets, &url);
+            if !url.is_empty() && !cmd("add", "Добавить", URL).valid(&url) {
+                hint(ui, "Укажите полный адрес со схемой http или https.");
+            }
             self.source_button(ui, "add", "Добавить", names, &url, workers);
         }
         if !sources.is_empty() || !self.search.is_empty() {
