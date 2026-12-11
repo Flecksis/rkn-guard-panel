@@ -462,6 +462,7 @@ impl App {
         let mut visible = ui.data_mut(|data| data.get_temp::<bool>(address_id).unwrap_or(false));
         let mut open = false;
         let mut edit = false;
+        let mut manage = false;
         let status = self
             .status
             .get(&host.name)
@@ -479,6 +480,13 @@ impl App {
         };
         glass::profile_row(ui, |ui| {
             let busy = status.starts_with("Обновление · ") || status.starts_with("Удаление · ");
+            if self.page == Page::Servers {
+                manage = ui
+                    .button("Управлять")
+                    .on_hover_text("Только этот сервер")
+                    .clicked();
+                open = ui.button("Графики").clicked();
+            }
             if ui
                 .add_enabled_ui(!busy, |ui| {
                     glass::profile_icon(ui, glass::ProfileIcon::Delete, false, "Удалить из панели")
@@ -514,11 +522,8 @@ impl App {
                 ui.set_width(ui.available_width());
                 ui.horizontal_wrapped(|ui| {
                     ui.label(T::new("●").color(color).size(11.));
-                    open = ui
-                        .add(
-                            egui::Label::new(T::new(&host.name).strong().size(19.))
-                                .sense(egui::Sense::click()),
-                        )
+                    open |= ui
+                        .add(egui::Label::new(display(&host.name, 19.)).sense(egui::Sense::click()))
                         .on_hover_cursor(egui::CursorIcon::PointingHand)
                         .on_hover_text("Открыть статистику")
                         .clicked();
@@ -702,6 +707,10 @@ impl App {
                 hint(ui, &firewall);
                 hint(ui, &format!("Замер {}", last.map_or("—".into(), when)));
             });
+        }
+        if manage {
+            self.selected = HashSet::from([host.name.clone()]);
+            self.open_management();
         }
         if open {
             self.detail = Some(host.name.clone());
